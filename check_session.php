@@ -3,31 +3,26 @@
 
 header("Access-Control-Allow-Origin: http://localhost:3000");
 header("Access-Control-Allow-Credentials: true");
-header("Access-Control-Allow-Methods: GET, OPTIONS");
-header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type");
+header("Content-Type: application/json");
 
-if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
-    http_response_code(204);
-    exit;
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
 }
 
 session_start();
 
-if (isset($_SESSION["admin_id"])) {
-
+if (isset($_SESSION['admin_id'])) {
     echo json_encode([
         "loggedIn" => true,
-        "name" => $_SESSION["admin_name"]
+        "admin" => $_SESSION['admin_id']
     ]);
-
 } else {
-
-    http_response_code(401);
-
     echo json_encode([
         "loggedIn" => false,
-        "message" => "Admin not logged in"
+        "message" => "Not logged in"
     ]);
 }
-
 ?>
