@@ -178,7 +178,7 @@ try {
 
     echo json_encode([
         "success" => false,
-        "message" => "Database connection or insert failed. Check the PHP error log."
+        "message" => "Database connection or insert failed.Check the PHP error log."
     ]);
 
 } catch (Throwable $e) {
