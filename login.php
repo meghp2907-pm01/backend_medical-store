@@ -1,19 +1,52 @@
 
 <?php
 
-// =====================================
-// CORS SETTINGS
-// =====================================
+ob_start();
 
+ini_set("display_errors", "0");
+ini_set("log_errors", "1");
+error_reporting(E_ALL);
+
+// Report fatal PHP errors as JSON
+register_shutdown_function(function () {
+
+    $error = error_get_last();
+
+    if ($error && in_array($error["type"], [
+        E_ERROR,
+        E_PARSE,
+        E_CORE_ERROR,
+        E_COMPILE_ERROR
+    ])) {
+
+        ob_clean();
+
+        error_log(
+            "LOGIN PHP FATAL ERROR: " .
+            $error["message"] .
+            " in " . $error["file"] .
+            " on line " . $error["line"]
+        );
+
+        http_response_code(500);
+        header("Content-Type: application/json; charset=UTF-8");
+
+        echo json_encode([
+            "success" => false,
+            "message" => "PHP fatal error",
+            "debug" => $error["message"],
+            "file" => basename($error["file"]),
+            "line" => $error["line"]
+        ]);
+    }
+});
+
+// CORS
 header("Access-Control-Allow-Origin: http://localhost:3000");
 header("Access-Control-Allow-Credentials: true");
 header("Access-Control-Allow-Headers: Content-Type");
 header("Access-Control-Allow-Methods: POST, OPTIONS");
 header("Content-Type: application/json; charset=UTF-8");
-
-// =====================================
-// HANDLE PREFLIGHT REQUEST
-// =====================================
 
 if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
     http_response_code(204);
@@ -22,58 +55,52 @@ if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
 
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     http_response_code(405);
+
     echo json_encode([
         "success" => false,
         "message" => "Method not allowed"
     ]);
+
     exit;
 }
 
-// =====================================
-// START SESSION
-// =====================================
+// Database file also starts the PHP session
+require_once __DIR__ . "/db.php";
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+// Check database
+if (!isset($conn) || !($conn instanceof mysqli)) {
+    throw new Exception("MySQL connection is not available.");
 }
 
-// =====================================
-// DATABASE CONNECTION
-// =====================================
+// Read React JSON data
+$data = json_decode(file_get_contents("php://input"), true);
 
-require_once "db.php";
+if (!is_array($data)) {
+    http_response_code(400);
 
-if (!isset($conn) || !$conn) {
-    http_response_code(500);
     echo json_encode([
         "success" => false,
-        "message" => "Database connection failed"
+        "message" => "Invalid JSON request"
     ]);
+
     exit;
 }
-
-// =====================================
-// GET LOGIN DATA
-// =====================================
-
-$data = json_decode(file_get_contents("php://input"), true);
 
 $email = trim($data["email"] ?? "");
 $password = $data["password"] ?? "";
 
 if ($email === "" || $password === "") {
     http_response_code(400);
+
     echo json_encode([
         "success" => false,
         "message" => "Email and password are required"
     ]);
+
     exit;
 }
 
-// =====================================
-// FIND ADMIN ACCOUNT
-// =====================================
-
+// Find admin
 $stmt = $conn->prepare(
     "SELECT id, name, email, password
      FROM admins
@@ -82,18 +109,14 @@ $stmt = $conn->prepare(
 );
 
 if (!$stmt) {
-    error_log("Login query error: " . $conn->error);
-
-    http_response_code(500);
-    echo json_encode([
-        "success" => false,
-        "message" => "Database query failed"
-    ]);
-    exit;
+    throw new Exception("Admin query failed: " . $conn->error);
 }
 
 $stmt->bind_param("s", $email);
-$stmt->execute();
+
+if (!$stmt->execute()) {
+    throw new Exception("Query execution failed: " . $stmt->error);
+}
 
 $stmt->bind_result(
     $id,
@@ -102,21 +125,17 @@ $stmt->bind_result(
     $hashedPassword
 );
 
-// =====================================
-// VERIFY ADMIN LOGIN
-// =====================================
-
 if ($stmt->fetch() && password_verify($password, $hashedPassword)) {
 
-    // Regenerate session ID for security
     session_regenerate_id(true);
 
-    // Save admin details in session
     $_SESSION["admin_id"] = $id;
     $_SESSION["admin_name"] = $name;
 
     $stmt->close();
     $conn->close();
+
+    ob_clean();
 
     echo json_encode([
         "success" => true,
@@ -131,21 +150,22 @@ if ($stmt->fetch() && password_verify($password, $hashedPassword)) {
     ]);
 
     exit;
-
-} else {
-
-    $stmt->close();
-    $conn->close();
-
-    http_response_code(401);
-
-    echo json_encode([
-        "success" => false,
-        "loggedIn" => false,
-        "message" => "Invalid email or password"
-    ]);
-
-    exit;
 }
+
+// Invalid credentials
+$stmt->close();
+$conn->close();
+
+http_response_code(401);
+
+ob_clean();
+
+echo json_encode([
+    "success" => false,
+    "loggedIn" => false,
+    "message" => "Invalid email or password"
+]);
+
+exit;
 
 ?>

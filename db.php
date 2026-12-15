@@ -1,11 +1,17 @@
 
 <?php
 
-// Prevent PHP warnings from appearing inside JSON responses
+// =====================================
+// ERROR SETTINGS
+// =====================================
+
 ini_set("display_errors", "0");
 error_reporting(E_ALL);
 
-// CORS
+// =====================================
+// CORS SETTINGS
+// =====================================
+
 $allowedOrigin = "http://localhost:3000";
 
 if (
@@ -19,6 +25,10 @@ if (
     header("Vary: Origin");
 }
 
+// =====================================
+// HANDLE OPTIONS REQUEST
+// =====================================
+
 if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
     http_response_code(204);
     exit;
@@ -26,8 +36,12 @@ if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
 
 header("Content-Type: application/json; charset=UTF-8");
 
-// Session
+// =====================================
+// SESSION SETTINGS
+// =====================================
+
 if (session_status() === PHP_SESSION_NONE) {
+
     session_set_cookie_params([
         "lifetime" => 0,
         "path" => "/",
@@ -38,11 +52,18 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// Database connection
+// =====================================
+// DATABASE SETTINGS
+// =====================================
+
 $host = "localhost";
 $username = "root";
 $password = "";
-$database = ""; // Replace with your actual database name
+$database = "demo";
+
+// =====================================
+// DATABASE CONNECTION
+// =====================================
 
 mysqli_report(MYSQLI_REPORT_OFF);
 
@@ -54,6 +75,7 @@ $conn = new mysqli(
 );
 
 if ($conn->connect_error) {
+
     error_log("Database connection error: " . $conn->connect_error);
 
     http_response_code(500);
