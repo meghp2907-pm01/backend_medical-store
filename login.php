@@ -1,56 +1,48 @@
 
 <?php
 
-header("Access-Control-Allow-Origin: http://localhost:3000");
-header("Access-Control-Allow-Credentials: true");
-header("Access-Control-Allow-Headers: Content-Type");
-header("Access-Control-Allow-Methods: POST, OPTIONS");
-header("Content-Type: application/json; charset=UTF-8");
-
-if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
-    http_response_code(204);
-    exit;
-}
+require_once "db.php";
 
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     http_response_code(405);
     echo json_encode([
         "success" => false,
-        "message" => "Method not allowed"
+        "message" => "POST method required"
     ]);
     exit;
 }
 
-require_once "db.php";
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
 $data = json_decode(file_get_contents("php://input"), true);
+
+if (!is_array($data)) {
+    http_response_code(400);
+    echo json_encode([
+        "success" => false,
+        "message" => "Invalid JSON request"
+    ]);
+    exit;
+}
 
 $email = trim($data["email"] ?? "");
 $password = $data["password"] ?? "";
 
 if ($email === "" || $password === "") {
-    http_response_code(400);
     echo json_encode([
         "success" => false,
-        "message" => "Email and password are required"
+        "message" => "Please enter email and password"
     ]);
     exit;
 }
 
-// Find admin account
 $stmt = $conn->prepare(
-    "SELECT id, name, email, password FROM admins WHERE email = ? LIMIT 1"
+    "SELECT id, email, password FROM admins WHERE email = ?"
 );
 
 if (!$stmt) {
     http_response_code(500);
     echo json_encode([
         "success" => false,
-        "message" => "Database query failed"
+        "message" => "Login query failed"
     ]);
     exit;
 }
@@ -58,32 +50,28 @@ if (!$stmt) {
 $stmt->bind_param("s", $email);
 $stmt->execute();
 
-$stmt->bind_result($id, $name, $adminEmail, $hashedPassword);
+$result = $stmt->get_result();
+$admin = $result->fetch_assoc();
 
-if ($stmt->fetch() && password_verify($password, $hashedPassword)) {
+if ($admin && password_verify($password, $admin["password"])) {
 
     session_regenerate_id(true);
 
-    $_SESSION["admin_id"] = $id;
-    $_SESSION["admin_name"] = $name;
+    $_SESSION["admin_id"] = $admin["id"];
+    $_SESSION["admin_email"] = $admin["email"];
 
     echo json_encode([
         "success" => true,
-        "message" => "Login successful",
-        "admin" => [
-            "name" => $name,
-            "email" => $adminEmail
-        ]
+        "message" => "Admin login successful"
     ]);
 
 } else {
-
-    http_response_code(401);
 
     echo json_encode([
         "success" => false,
         "message" => "Invalid email or password"
     ]);
+
 }
 
 $stmt->close();
