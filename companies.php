@@ -4,20 +4,8 @@
 // SHREE SAI ENTERPRISE - COMPANIES API
 // ============================================
 
-header("Access-Control-Allow-Origin: http://localhost:3000");
-header("Access-Control-Allow-Credentials: true");
-header("Access-Control-Allow-Headers: Content-Type");
-header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-header("Content-Type: application/json; charset=UTF-8");
-
-if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
-    http_response_code(204);
-    exit;
-}
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+// CORS + session + DB from db.php (also handles OPTIONS preflight).
+require_once __DIR__ . "/db.php";
 
 function sendResponse($success, $message, $extra = [], $status = 200) {
     http_response_code($status);
@@ -28,22 +16,9 @@ function sendResponse($success, $message, $extra = [], $status = 200) {
     exit;
 }
 
-// Require admin login for all operations
-if (!isset($_SESSION["admin_id"])) {
-    sendResponse(false, "Admin login required.", [], 401);
-}
-
-require_once "db.php";
-
-$uploadDirectory = __DIR__ . "/uploads/";
-
-if (!is_dir($uploadDirectory) &&
-    !mkdir($uploadDirectory, 0755, true)) {
-    sendResponse(false, "Unable to create uploads folder.", [], 500);
-}
-
 // ============================================
-// GET: FETCH COMPANIES
+// GET: FETCH COMPANIES (public -- the website Products page reads
+// this anonymously; only writes below require an admin session)
 // ============================================
 
 if ($_SERVER["REQUEST_METHOD"] === "GET") {
@@ -59,7 +34,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
 
     while ($row = $result->fetch_assoc()) {
         $row["logo_url"] = !empty($row["logo"])
-            ? "http://localhost/medical_backend/uploads/" .
+            ? backend_base_url() . "/uploads/" .
               rawurlencode($row["logo"])
             : null;
 
@@ -72,8 +47,19 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
 }
 
 // ============================================
-// POST: DELETE COMPANY
+// POST: ADD / UPDATE / DELETE COMPANY (admin only)
 // ============================================
+
+if (!isset($_SESSION["admin_id"])) {
+    sendResponse(false, "Admin login required.", [], 401);
+}
+
+$uploadDirectory = __DIR__ . "/uploads/";
+
+if (!is_dir($uploadDirectory) &&
+    !mkdir($uploadDirectory, 0755, true)) {
+    sendResponse(false, "Unable to create uploads folder.", [], 500);
+}
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $contentType = $_SERVER["CONTENT_TYPE"] ?? "";

@@ -5,20 +5,8 @@
 // SHREE SAI ENTERPRISE - MANAGE ENQUIRIES
 // ========================================
 
-header("Access-Control-Allow-Origin: http://localhost:3000");
-header("Access-Control-Allow-Credentials: true");
-header("Access-Control-Allow-Headers: Content-Type");
-header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-header("Content-Type: application/json; charset=UTF-8");
-
-if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
-    http_response_code(204);
-    exit;
-}
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+// CORS + session + DB from db.php (also handles OPTIONS preflight).
+require_once __DIR__ . "/db.php";
 
 function sendResponse($success, $message, $extra = [], $status = 200) {
     http_response_code($status);
@@ -36,9 +24,6 @@ if (!isset($_SESSION["admin_id"])) {
     sendResponse(false, "Admin login required.", [], 401);
 }
 
-// Database connection
-require_once "db.php";
-
 // ========================================
 // GET: FETCH ALL ENQUIRIES
 // ========================================
@@ -52,7 +37,8 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
     $result = $conn->query($sql);
 
     if (!$result) {
-        sendResponse(false, "Unable to fetch enquiries: " . $conn->error, [], 500);
+        error_log("Unable to fetch enquiries: " . $conn->error);
+        sendResponse(false, "Unable to fetch enquiries.", [], 500);
     }
 
     $enquiries = [];

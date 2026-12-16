@@ -5,23 +5,11 @@
 // SHREE SAI ENTERPRISE - PRODUCTS API
 // ============================================
 
-// CORS
-header("Access-Control-Allow-Origin: http://localhost:3000");
-header("Access-Control-Allow-Credentials: true");
-header("Access-Control-Allow-Headers: Content-Type");
-header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-header("Content-Type: application/json; charset=UTF-8");
-
-// Handle preflight request
-if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
-    http_response_code(204);
-    exit;
-}
-
-// Start PHP session
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+// CORS + session + DB (db.php must run before any output; it also
+// handles OPTIONS preflight). Previously this file sent its own
+// hardcoded CORS headers and only required db.php AFTER the session
+// check, so the session cookie params differed per endpoint.
+require_once __DIR__ . "/db.php";
 
 // ============================================
 // RESPONSE FUNCTION
@@ -39,34 +27,8 @@ function sendResponse($success, $message, $extra = [], $status = 200) {
 }
 
 // ============================================
-// ADMIN SESSION CHECK
-// ============================================
-
-if (!isset($_SESSION["admin_id"])) {
-    sendResponse(
-        false,
-        "Admin login required. Please login again.",
-        [],
-        401
-    );
-}
-
-// ============================================
-// DATABASE CONNECTION
-// ============================================
-
-require_once "db.php";
-
-$uploadDirectory = __DIR__ . "/uploads/";
-
-if (!is_dir($uploadDirectory)) {
-    if (!mkdir($uploadDirectory, 0755, true)) {
-        sendResponse(false, "Unable to create upload folder.", [], 500);
-    }
-}
-
-// ============================================
-// GET: FETCH ALL PRODUCTS
+// GET: FETCH ALL PRODUCTS (public -- the website Products page reads
+// this anonymously; only writes below require an admin session)
 // ============================================
 
 if ($_SERVER["REQUEST_METHOD"] === "GET") {
@@ -84,7 +46,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
     while ($row = $result->fetch_assoc()) {
 
         $row["image_url"] = !empty($row["image"])
-            ? "http://localhost/medical_backend/uploads/" .
+            ? backend_base_url() . "/uploads/" .
               rawurlencode($row["image"])
             : null;
 
@@ -99,8 +61,25 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
 }
 
 // ============================================
-// POST: DELETE PRODUCT
+// POST: ADD / UPDATE / DELETE PRODUCT (admin only)
 // ============================================
+
+if (!isset($_SESSION["admin_id"])) {
+    sendResponse(
+        false,
+        "Admin login required. Please login again.",
+        [],
+        401
+    );
+}
+
+$uploadDirectory = __DIR__ . "/uploads/";
+
+if (!is_dir($uploadDirectory)) {
+    if (!mkdir($uploadDirectory, 0755, true)) {
+        sendResponse(false, "Unable to create upload folder.", [], 500);
+    }
+}
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 

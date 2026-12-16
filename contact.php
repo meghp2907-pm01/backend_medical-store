@@ -4,8 +4,24 @@
 // =====================================
 // CORS CONFIGURATION
 // =====================================
+// Public endpoint: no credentials header (the frontend sends
+// credentials:"omit" for this call). Reflect loopback dev origins
+// (localhost / 127.0.0.1, any port) plus ALLOWED_ORIGINS env entries,
+// same policy as db.php.
 
-header("Access-Control-Allow-Origin: http://localhost:3000");
+$contactOrigin = $_SERVER["HTTP_ORIGIN"] ?? "";
+$contactEnvOrigins = array_filter(array_map(
+    "trim",
+    explode(",", (string) getenv("ALLOWED_ORIGINS"))
+));
+
+if (
+    preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?$#', $contactOrigin) ||
+    in_array($contactOrigin, $contactEnvOrigins, true)
+) {
+    header("Access-Control-Allow-Origin: " . $contactOrigin);
+    header("Vary: Origin");
+}
 header("Access-Control-Allow-Methods: POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type");
 header("Content-Type: application/json; charset=UTF-8");
@@ -32,10 +48,11 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 // DATABASE CONFIGURATION
 // =====================================
 
-$host = "localhost";
-$dbname = "demo"; // Change if your actual database has another name
-$username = "root";
-$password = "";
+// Same env overrides as db.php so both files point at the same DB.
+$host = getenv("DB_HOST") ?: "localhost";
+$dbname = getenv("DB_NAME") ?: "demo";
+$username = getenv("DB_USER") ?: "root";
+$password = getenv("DB_PASSWORD") ?: "";
 
 try {
 

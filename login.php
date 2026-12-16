@@ -1,5 +1,10 @@
-
 <?php
+// =====================================
+// ADMIN LOGIN
+// =====================================
+// CORS + session cookie come from db.php (required first, before any
+// output). The session cookie set here is what every other admin
+// endpoint (and check_session.php) validates.
 
 ob_start();
 
@@ -7,25 +12,22 @@ ini_set("display_errors", "0");
 ini_set("log_errors", "1");
 error_reporting(E_ALL);
 
-// Report fatal PHP errors as JSON
+// Last-resort handler: turn a PHP fatal into JSON instead of an HTML
+// error page (the frontend would show a raw parse error). Details go
+// to the server log only -- never leak file/line to the client.
 register_shutdown_function(function () {
-
     $error = error_get_last();
 
     if ($error && in_array($error["type"], [
-        E_ERROR,
-        E_PARSE,
-        E_CORE_ERROR,
-        E_COMPILE_ERROR
-    ])) {
-
-        ob_clean();
+        E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR
+    ], true)) {
+        if (ob_get_level() > 0) {
+            ob_clean();
+        }
 
         error_log(
-            "LOGIN PHP FATAL ERROR: " .
-            $error["message"] .
-            " in " . $error["file"] .
-            " on line " . $error["line"]
+            "LOGIN PHP FATAL ERROR: " . $error["message"] .
+            " in " . $error["file"] . " on line " . $error["line"]
         );
 
         http_response_code(500);
@@ -33,139 +35,104 @@ register_shutdown_function(function () {
 
         echo json_encode([
             "success" => false,
-            "message" => "PHP fatal error",
-            "debug" => $error["message"],
-            "file" => basename($error["file"]),
-            "line" => $error["line"]
+            "message" => "Server error. Check the PHP error log."
         ]);
     }
 });
 
-// CORS
-header("Access-Control-Allow-Origin: http://localhost:3000");
-header("Access-Control-Allow-Credentials: true");
-header("Access-Control-Allow-Headers: Content-Type");
-header("Access-Control-Allow-Methods: POST, OPTIONS");
-header("Content-Type: application/json; charset=UTF-8");
-
-if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
-    http_response_code(204);
-    exit;
-}
-
-if ($_SERVER["REQUEST_METHOD"] !== "POST") {
-    http_response_code(405);
-
-    echo json_encode([
-        "success" => false,
-        "message" => "Method not allowed"
-    ]);
-
-    exit;
-}
-
-// Database file also starts the PHP session
 require_once __DIR__ . "/db.php";
 
-// Check database
-if (!isset($conn) || !($conn instanceof mysqli)) {
-    throw new Exception("MySQL connection is not available.");
-}
-
-// Read React JSON data
-$data = json_decode(file_get_contents("php://input"), true);
-
-if (!is_array($data)) {
-    http_response_code(400);
-
+function loginFail($status, $message) {
+    http_response_code($status);
+    if (ob_get_level() > 0) {
+        ob_clean();
+    }
     echo json_encode([
         "success" => false,
-        "message" => "Invalid JSON request"
+        "loggedIn" => false,
+        "message" => $message
     ]);
-
     exit;
 }
 
-$email = trim($data["email"] ?? "");
-$password = $data["password"] ?? "";
+try {
+    if (($_SERVER["REQUEST_METHOD"] ?? "GET") !== "POST") {
+        loginFail(405, "Method not allowed");
+    }
 
-if ($email === "" || $password === "") {
-    http_response_code(400);
+    if (!isset($conn) || !($conn instanceof mysqli)) {
+        throw new Exception("MySQL connection is not available.");
+    }
 
-    echo json_encode([
-        "success" => false,
-        "message" => "Email and password are required"
-    ]);
+    $data = json_decode(file_get_contents("php://input"), true);
 
-    exit;
-}
+    if (!is_array($data)) {
+        loginFail(400, "Invalid JSON request");
+    }
 
-// Find admin
-$stmt = $conn->prepare(
-    "SELECT id, name, email, password
-     FROM admins
-     WHERE email = ?
-     LIMIT 1"
-);
+    $email = trim($data["email"] ?? "");
+    $password = $data["password"] ?? "";
 
-if (!$stmt) {
-    throw new Exception("Admin query failed: " . $conn->error);
-}
+    if ($email === "" || $password === "") {
+        loginFail(400, "Email and password are required");
+    }
 
-$stmt->bind_param("s", $email);
+    $stmt = $conn->prepare(
+        "SELECT id, name, email, password
+         FROM admins
+         WHERE email = ?
+         LIMIT 1"
+    );
 
-if (!$stmt->execute()) {
-    throw new Exception("Query execution failed: " . $stmt->error);
-}
+    if (!$stmt) {
+        throw new Exception("Admin query failed: " . $conn->error);
+    }
 
-$stmt->bind_result(
-    $id,
-    $name,
-    $adminEmail,
-    $hashedPassword
-);
+    $stmt->bind_param("s", $email);
 
-if ($stmt->fetch() && password_verify($password, $hashedPassword)) {
+    if (!$stmt->execute()) {
+        throw new Exception("Query execution failed: " . $stmt->error);
+    }
 
-    session_regenerate_id(true);
+    $stmt->bind_result($id, $name, $adminEmail, $hashedPassword);
+    $found = $stmt->fetch();
 
-    $_SESSION["admin_id"] = $id;
-    $_SESSION["admin_name"] = $name;
+    if ($found && password_verify($password, $hashedPassword)) {
+        // New session id on privilege change; the frontend stores
+        // nothing -- this cookie alone authenticates later requests.
+        session_regenerate_id(true);
+
+        $_SESSION["admin_id"] = $id;
+        $_SESSION["admin_name"] = $name;
+        $_SESSION["admin_email"] = $adminEmail;
+
+        $stmt->close();
+        $conn->close();
+
+        if (ob_get_level() > 0) {
+            ob_clean();
+        }
+
+        echo json_encode([
+            "success" => true,
+            "loggedIn" => true,
+            "message" => "Login successful",
+            "name" => $name,
+            "admin" => [
+                "id" => $id,
+                "name" => $name,
+                "email" => $adminEmail
+            ]
+        ]);
+        exit;
+    }
 
     $stmt->close();
     $conn->close();
 
-    ob_clean();
+    loginFail(401, "Invalid email or password");
 
-    echo json_encode([
-        "success" => true,
-        "loggedIn" => true,
-        "message" => "Login successful",
-        "name" => $name,
-        "admin" => [
-            "id" => $id,
-            "name" => $name,
-            "email" => $adminEmail
-        ]
-    ]);
-
-    exit;
+} catch (Throwable $e) {
+    error_log("Login Error: " . $e->getMessage());
+    loginFail(500, "Login failed on the server. Check the PHP error log.");
 }
-
-// Invalid credentials
-$stmt->close();
-$conn->close();
-
-http_response_code(401);
-
-ob_clean();
-
-echo json_encode([
-    "success" => false,
-    "loggedIn" => false,
-    "message" => "Invalid email or password"
-]);
-
-exit;
-
-?>
